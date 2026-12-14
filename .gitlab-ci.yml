@@ -1,0 +1,47 @@
+# Copies a NOTORYX Kids build from the private source project (Notoryx/notoryx-kids)
+# into this public project's package registry and creates a public release.
+# Run it by hand: CI/CD > Pipelines > Run pipeline, with VERSION set (default below).
+
+variables:
+  VERSION: "0.1.7"
+  APK: "NOTORYX-Kids-${VERSION}-arm64-v8a.apk"
+  SRC: "https://gitlab.com/api/v4/projects/Notoryx%2Fnotoryx-kids/packages/generic/notoryx-kids/${VERSION}"
+  DST: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/notoryx-kids/${VERSION}"
+
+stages: [copy, release]
+
+copy:
+  stage: copy
+  image: alpine:3.20
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+  script:
+    - apk add --no-cache curl coreutils
+    - curl -fsSL --header "JOB-TOKEN: $CI_JOB_TOKEN" -o "$APK" "$SRC/$APK"
+    - curl -fsSL --header "JOB-TOKEN: $CI_JOB_TOKEN" -o SHA256SUMS.txt "$SRC/SHA256SUMS.txt"
+    - cat SHA256SUMS.txt
+    - sha256sum -c --ignore-missing SHA256SUMS.txt
+    - curl -fsSL --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "$APK" "$DST/$APK"
+    - curl -fsSL --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file SHA256SUMS.txt "$DST/SHA256SUMS.txt"
+
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  needs: [copy]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+  script:
+    - echo "Releasing NOTORYX Kids v${VERSION}"
+  release:
+    tag_name: "v${VERSION}"
+    name: "NOTORYX Kids ${VERSION}"
+    ref: "$CI_COMMIT_SHA"
+    description: "NOTORYX Kids ${VERSION} test build for Android (arm64). Not a replacement for a grown-up's supervision, a phone or an emergency service. Not an official MeshCore app."
+    assets:
+      links:
+        - name: "${APK}"
+          url: "${DST}/${APK}"
+          link_type: package
+        - name: "SHA256SUMS.txt"
+          url: "${DST}/SHA256SUMS.txt"
+          link_type: other
